@@ -1,6 +1,7 @@
 //! Jaro similarity
 use crate::{Algorithm, Result};
 use alloc::vec;
+use alloc::vec::Vec;
 
 /// [Jaro similarity] is calculated based on the number of transpositions to turn one string into the other.
 ///
@@ -41,10 +42,7 @@ impl Algorithm<f64> for Jaro {
         let search_range = l1.max(l2) / 2 - 1;
 
         let mut s2_consumed = vec![false; l2];
-        let mut matches: usize = 0;
-
-        let mut n_trans = 0.;
-        let mut b_match_index = 0;
+        let mut s1_matched = Vec::new();
 
         for (i, a_elem) in s1.iter().enumerate() {
             let min_bound =
@@ -60,18 +58,22 @@ impl Algorithm<f64> for Jaro {
             for (j, b_elem) in s2.iter().enumerate() {
                 if min_bound <= j && j <= max_bound && a_elem == b_elem && !s2_consumed[j] {
                     s2_consumed[j] = true;
-                    matches += 1;
-
-                    if j < b_match_index {
-                        n_trans += 1.;
-                    }
-                    b_match_index = j;
-
+                    s1_matched.push(a_elem);
                     break;
                 }
             }
         }
 
+        // two matched elements in each other's place are one transposition
+        let s2_matched = s2.iter().zip(&s2_consumed).filter(|(_, used)| **used);
+        let misplaced = s1_matched
+            .iter()
+            .zip(s2_matched)
+            .filter(|(a_elem, (b_elem, _))| **a_elem != *b_elem)
+            .count();
+        let n_trans = (misplaced / 2) as f64;
+
+        let matches = s1_matched.len();
         let result = if matches == 0 {
             0.
         } else {
@@ -112,6 +114,11 @@ mod tests {
     #[case("ab", "a", 0.83333)]
     #[case("dwayne", "duane", 0.82222)]
     #[case("Friedrich Nietzsche", "Jean-Paul Sartre", 0.39189)]
+    #[case("martha", "marhta", 0.94444)]
+    #[case("abcdef", "cbadef", 0.94444)]
+    #[case("listen", "silent", 0.88889)]
+    #[case("silent", "listen", 0.88889)]
+    #[case("12345678", "43218765", 0.83333)]
     fn function_str(#[case] s1: &str, #[case] s2: &str, #[case] exp: f64) {
         let act = jaro(s1, s2);
         let ok = is_close(act, exp);
